@@ -1,0 +1,9 @@
+section,model,params,val_loss,accuracy,f1,ms_per_text,notes
+3.2_miniGPT,v1_base_ctx64_L2_H4,2492992.0,4.912,,,,"ctx=64, L=2, H=4, time=63.3s"
+3.2_miniGPT,v2_deep_ctx128_L4_H6,5275328.0,4.4418,,,,"ctx=128, L=4, H=6, time=290.0s"
+5.2_comparison,lxyuan/distilbert-base-multilingual-cased-sentiments-student,135326979.0,,0.6667,0.5,21.68,threshold=0.50
+5.2_comparison,nlptown/bert-base-multilingual-uncased-sentiment,167360261.0,,0.8333,0.8571,9.62,threshold=0.50
+5.3_threshold_tuning,nlptown/bert-base-multilingual-uncased-sentiment,,,0.8333,0.8571,,threshold=0.30
+5.3_threshold_tuning,nlptown/bert-base-multilingual-uncased-sentiment,,,0.8333,0.8571,,threshold=0.50
+5.3_threshold_tuning,nlptown/bert-base-multilingual-uncased-sentiment,,,0.8889,0.8889,,threshold=0.65
+5.3_threshold_tuning,nlptown/bert-base-multilingual-uncased-sentiment,,,0.9444,0.9412,,threshold=0.80
