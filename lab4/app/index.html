@@ -1,0 +1,241 @@
+<!DOCTYPE html>
+<html lang="uk">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StudyCards AI — Локальний генератор карток і тестів</title>
+  <style>
+    :root {
+      --bg: #f6f7f5;
+      --card: #ffffff;
+      --primary: #4a6b53;
+      --primary-hover: #3b5643;
+      --text: #1f2937;
+      --muted: #6b7280;
+      --border: #d1d5db;
+      --error-bg: #fef2f2;
+      --error-text: #991b1b;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; padding: 24px; background: var(--bg); color: var(--text); }
+    .container { max-width: 900px; margin: 0 auto; background: var(--card); padding: 28px; border-radius: 14px; box-shadow: 0 4px 18px rgba(0,0,0,0.06); }
+    h1 { margin-top: 0; font-size: 1.5rem; color: var(--primary); }
+    p.subtitle { color: var(--muted); margin-top: -6px; margin-bottom: 20px; font-size: 0.95rem; }
+    .grid { display: grid; grid-template-columns: 2fr 1fr 1fr; gap: 12px; margin-bottom: 14px; }
+    label { display: block; font-size: 0.85rem; font-weight: 600; margin-bottom: 5px; }
+    input, select, textarea { width: 100%; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; font-size: 0.95rem; }
+    textarea { min-height: 150px; resize: vertical; line-height: 1.5; }
+    .controls { display: flex; gap: 10px; align-items: center; margin-top: 14px; flex-wrap: wrap; }
+    button { background: var(--primary); color: #fff; border: none; padding: 11px 20px; border-radius: 8px; font-size: 0.95rem; font-weight: 600; cursor: pointer; }
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+    button.secondary { background: #e5e7eb; color: #374151; }
+    button.secondary:hover { background: #d1d5db; }
+    .status { font-size: 0.9rem; color: var(--muted); margin-left: auto; }
+    .error { display: none; margin-top: 14px; padding: 12px 14px; border-radius: 8px; background: var(--error-bg); color: var(--error-text); border: 1px solid #fecaca; font-size: 0.92rem; }
+    .output-box { margin-top: 18px; padding: 16px; border: 1px solid var(--border); border-radius: 10px; background: #fafafa; min-height: 140px; white-space: pre-wrap; line-height: 1.6; }
+    .meta { margin-top: 8px; font-size: 0.82rem; color: var(--muted); }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <h1>StudyCards AI — Локальний помічник для навчання</h1>
+    <p class="subtitle">Перетворює нотатки з лекцій або іноземну лексику на картки для повторення та міні-тести через локальну LLM.</p>
+
+    <div class="grid">
+      <div>
+        <label for="baseUrl">Адреса OpenAI-сумісного API</label>
+        <input id="baseUrl" type="text" value="http://localhost:11434/v1" />
+      </div>
+      <div>
+        <label for="model">Локальна модель</label>
+        <input id="model" type="text" value="qwen2.5:3b" />
+      </div>
+      <div>
+        <label for="mode">Режим генерації</label>
+        <select id="mode">
+          <option value="cards">Флеш-картки (Питання / Відповідь)</option>
+          <option value="quiz">Міні-тест (4 варіанти + ключ)</option>
+          <option value="summary">Короткі тези + пояснення термінів</option>
+        </select>
+      </div>
+    </div>
+
+    <label for="notes">Вставте фрагмент конспекту, правило або список слів (до 6000 символів):</label>
+    <textarea id="notes" placeholder="Наприклад: Квантизація LLM — це зменшення точності представлення ваг моделі (наприклад, з FP16 до 4 біт у форматі Q4_K_M), що дозволяє зменшити обсяг необхідної відеопам'яті та прискорити генерацію токенів..."></textarea>
+
+    <div class="controls">
+      <button id="runBtn">Згенерувати матеріали</button>
+      <button id="stopBtn" class="secondary" disabled>Зупинити</button>
+      <button id="clearBtn" class="secondary">Очистити</button>
+      <span id="status" class="status">Готово до роботи</span>
+    </div>
+
+    <div id="errorBox" class="error"></div>
+    <div id="output" class="output-box">Тут з'явиться згенерований результат у режимі стрімінгу...</div>
+    <div id="meta" class="meta">Параметри інференсу: temperature = 0.3, max_tokens = 900, context = 4096</div>
+  </div>
+
+  <script>
+    const SYSTEM_PROMPTS = {
+      cards: `Ти — уважний навчальний асистент. Створи 5–6 структурованих флеш-карток для запам'ятовування виключно на основі наданого тексту користувача. Не вигадуй фактів, яких немає в тексті.
+Приклад формату:
+Картка 1
+Питання: Що таке квантизація Q4_K_M?
+Відповідь: Метод стиснення ваг нейромережі до ~4.8 біта на параметр, що зменшує витрати VRAM у 3–4 рази зі збереженням якості.`,
+
+      quiz: `Ти — викладач, який готує короткий тест для самоперевірки за конспектом студента. Склади 4 тестові питання з 4 варіантами відповіді (А, Б, В, Г) та в кінці вкажи правильні відповіді з коротким поясненням. Спирайся лише на наданий текст.`,
+
+      summary: `Ти — академічний редактор. Виділи з тексту 4–5 головних тез маркованим списком та поясни ключові терміни простими словами українською мовою.`
+    };
+
+    const runBtn = document.getElementById('runBtn');
+    const stopBtn = document.getElementById('stopBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const statusEl = document.getElementById('status');
+    const errorBox = document.getElementById('errorBox');
+    const outputEl = document.getElementById('output');
+    const metaEl = document.getElementById('meta');
+
+    let abortController = null;
+
+    function showError(msg) {
+      errorBox.textContent = msg;
+      errorBox.style.display = 'block';
+    }
+
+    function hideError() {
+      errorBox.style.display = 'none';
+      errorBox.textContent = '';
+    }
+
+    clearBtn.addEventListener('click', () => {
+      document.getElementById('notes').value = '';
+      outputEl.textContent = 'Тут з\'явиться згенерований результат у режимі стрімінгу...';
+      hideError();
+      statusEl.textContent = 'Готово до роботи';
+    });
+
+    stopBtn.addEventListener('click', () => {
+      if (abortController) {
+        abortController.abort();
+        statusEl.textContent = 'Генерацію зупинено користувачем';
+      }
+    });
+
+    runBtn.addEventListener('click', async () => {
+      hideError();
+      const baseUrl = document.getElementById('baseUrl').value.trim().replace(/\/+$/, '');
+      const model = document.getElementById('model').value.trim();
+      const mode = document.getElementById('mode').value;
+      const notes = document.getElementById('notes').value.trim();
+
+      if (!notes) {
+        showError('Помилка: вставте текст конспекту або нотаток перед запуском.');
+        return;
+      }
+      if (notes.length > 6000) {
+        showError('Помилка: текст занадто довгий (понад 6000 символів), щоб не перевищити вікно контексту 4096 токенів. Скоротіть фрагмент.');
+        return;
+      }
+
+      abortController = new AbortController();
+      const timeoutId = setTimeout(() => abortController.abort('timeout'), 60000);
+
+      runBtn.disabled = true;
+      stopBtn.disabled = false;
+      outputEl.textContent = '';
+      statusEl.textContent = 'Очікування першого токена від моделі...';
+
+      const startTime = performance.now();
+      let firstTokenTime = null;
+      let chunkCount = 0;
+
+      try {
+        const response = await fetch(`${baseUrl}/chat/completions`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          signal: abortController.signal,
+          body: JSON.stringify({
+            model: model,
+            stream: true,
+            temperature: 0.3,
+            max_tokens: 900,
+            options: { num_ctx: 4096 },
+            messages: [
+              { role: 'system', content: SYSTEM_PROMPTS[mode] },
+              { role: 'user', content: `Опрацюй наступний навчальний текст:\n\n${notes}` }
+            ]
+          })
+        });
+
+        if (!response.ok) {
+          const errText = await response.text();
+          throw new Error(`Сервер повернув код ${response.status}: ${errText || 'перевірте назву моделі в Ollama'}`);
+        }
+
+        const reader = response.body.getReader();
+        const decoder = new TextDecoder('utf-8');
+        let buffer = '';
+
+        while (true) {
+          const { done, value } = await reader.read();
+          if (done) break;
+
+          buffer += decoder.decode(value, { stream: true });
+          const lines = buffer.split('\n');
+          buffer = lines.pop();
+
+          for (const line of lines) {
+            const trimmed = line.trim();
+            if (!trimmed || !trimmed.startsWith('data:')) continue;
+            const dataStr = trimmed.slice(5).trim();
+            if (dataStr === '[DONE]') continue;
+
+            try {
+              const json = JSON.parse(dataStr);
+              const delta = json.choices?.[0]?.delta?.content;
+              if (delta) {
+                if (!firstTokenTime) {
+                  firstTokenTime = performance.now();
+                  statusEl.textContent = 'Генерація відповіді...';
+                }
+                outputEl.textContent += delta;
+                chunkCount++;
+              }
+            } catch (parseErr) {
+              throw new Error('Модель повернула некоректний формат відповіді (помилка розбору JSON-потоку).');
+            }
+          }
+        }
+
+        clearTimeout(timeoutId);
+        if (!outputEl.textContent.trim()) {
+          throw new Error('Модель повернула порожню відповідь. Спробуйте переформулювати запит.');
+        }
+
+        const totalSec = ((performance.now() - startTime) / 1000).toFixed(2);
+        const ttftSec = firstTokenTime ? ((firstTokenTime - startTime) / 1000).toFixed(2) : totalSec;
+        statusEl.textContent = `Завершено за ${totalSec} с`;
+        metaEl.textContent = `TTFT: ${ttftSec} с | Загальний час: ${totalSec} с | Фрагментів потоку: ${chunkCount} | temperature = 0.3, max_tokens = 900`;
+      } catch (err) {
+        clearTimeout(timeoutId);
+        if (err.name === 'AbortError') {
+          if (abortController.signal.reason === 'timeout') {
+            showError('Таймаут очікування (понад 60 секунд): модель не встигла завершити генерацію. Спробуйте зменшити обсяг тексту.');
+          }
+        } else if (err.message.includes('Failed to fetch') || err.message.includes('NetworkError')) {
+          showError('Не вдалося підключитися до локального сервера (http://localhost:11434). Переконайтеся, що Ollama запущена у треї Windows.');
+        } else {
+          showError(`Помилка: ${err.message}`);
+        }
+        statusEl.textContent = 'Помилка виконання';
+      } finally {
+        runBtn.disabled = false;
+        stopBtn.disabled = true;
+        abortController = null;
+      }
+    });
+  </script>
+</body>
+</html>
